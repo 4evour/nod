@@ -12,7 +12,14 @@ import {
 } from '../ui/icons';
 import { ServiceLogo } from './service-logo';
 import { Button } from '../ui/button';
-import { AlertDialog, Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import {
+  AlertDialog,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '../ui/dialog';
 import { Field } from '../ui/field';
 import { Input } from '../ui/input';
 import { Notice } from '../ui/notice';
@@ -271,7 +278,7 @@ export function AppAccountManager({
                   <Notice>{renameError}</Notice>
                 </div>
               )}
-              <div className="dialog-actions">
+              <DialogActions>
                 <Button
                   type="button"
                   variant="secondary"
@@ -286,11 +293,11 @@ export function AppAccountManager({
                 >
                   {savingName ? 'Saving…' : 'Save'}
                 </Button>
-              </div>
+              </DialogActions>
             </form>
           )}
           {!editingName && (onRename || showAddAccount) && (
-            <div className="dialog-actions app-manage-actions">
+            <DialogActions className="app-manage-actions">
               {onRename && group && (
                 <Button
                   ref={renameButton}
@@ -316,7 +323,7 @@ export function AppAccountManager({
                   Add account
                 </Button>
               )}
-            </div>
+            </DialogActions>
           )}
         </DialogContent>
       </Dialog>
@@ -351,7 +358,7 @@ export function AppAccountManager({
               <Notice>{disconnectError}</Notice>
             </div>
           )}
-          <div className="app-disconnect-actions">
+          <DialogActions>
             <Button
               ref={keepAccount}
               data-keep-account
@@ -368,7 +375,7 @@ export function AppAccountManager({
             >
               {disconnecting ? 'Disconnecting…' : 'Disconnect'}
             </Button>
-          </div>
+          </DialogActions>
         </DialogContent>
       </AlertDialog>
     </>

@@ -148,6 +148,7 @@ Buttons, fields, selects and tabs share three sizes, set in `src/web/theme.css`.
 - `Select` looks like a field and takes a `size`. Use `plain` for one that reads as text, such as the file picker in a drawer's header. A plain one follows the text around it, not the scale.
 - A new control takes its height from `--size-control`, its side padding from `--size-control-padding` and its text size from `--font-size-control`. Don't set a control's height in a page's CSS.
 - A button inside a field is `sm`.
+- `Input` and `SearchField` take `variant="ghost"` for a field with no border or background, such as the search at the top of a menu or popover.
 - A segmented control's whole track takes `--size-control`, so it lines up with a button or field beside it. Its segments fit inside.
 - Don't add a size for one screen. If several screens need one, add it to the scale.
 
@@ -257,6 +258,8 @@ Use `SegmentedControl` for a short choice where one option is always on, such as
 Short confirmations that leave on their own, such as a saved schedule or sent feedback, use a Base UI `Toast` manager, so they pause while hovered or focused and F6 reaches them. Notices that stay until the person acts, such as desktop updates, remain status panels.
 
 Confirm a delete, disconnect, reset or discard with `AlertDialog` and `DialogContent` from `ui/dialog.tsx`. A click outside doesn't dismiss it, so the person answers with a button or Escape.
+
+`DialogContent` spaces its direct children and a direct `form`, so don't set margins on a dialog's title, text, notices, fields or buttons. Put the buttons in `DialogActions`, with the main action last. A dialog that draws its own frame, such as Settings or an editor, passes `bare` and lays out its content itself.
 
 Don't set a `z-index` on a dialog, menu, picker, popover or tooltip that opens outside `#root`, which is where Base UI's portals put them. `#root` is isolated, so a `z-index` inside the page never competes with these popups, and Base UI places each one after the one it opened from, so the newest is on top.
 
