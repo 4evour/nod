@@ -19,7 +19,6 @@ import { DataSharing } from './data-sharing';
 import { SettingRow } from '../ui/setting-row';
 import { ToolOutputRetention } from './tool-output-retention';
 import { LocalFilesSettings } from './local-files-settings';
-import { ChromeBrowserSettings } from './chrome-browser-settings';
 import { ComputerUseSettings } from './computer-use-settings';
 import { ModelSettings } from './models';
 import { VoiceSettings } from './voice-settings';
@@ -397,11 +396,7 @@ export function AccountSettings({
                   aria-labelledby={`${id}-computer`}
                   hidden={section !== 'computer'}
                 >
-                  <h2 id={`${id}-computer`} tabIndex={-1}>
-                    Computer use
-                  </h2>
-                  <ComputerUseSettings />
-                  <ChromeBrowserSettings />
+                  <ComputerUseSettings hidden={section !== 'computer'} titleId={`${id}-computer`} />
                 </section>
                 {pagesVisited && (
                   <Suspense fallback={null}>
