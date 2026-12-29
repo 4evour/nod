@@ -58,8 +58,9 @@ export function readBypasses(comments, canWrite) {
   const bypasses = [];
   for (const comment of comments) {
     const login = comment.user?.login;
-    if (comment.user?.type !== 'User' || !canWrite(login)) continue;
-    for (const line of String(comment.body ?? '').split(/\r?\n/)) {
+    const body = String(comment.body ?? '');
+    if (comment.user?.type !== 'User' || !canWrite(login) || !body.startsWith('/bypass')) continue;
+    for (const line of body.split(/\r?\n/)) {
       const match = bypassLine.exec(line.trim());
       if (match) bypasses.push({ ...match.groups, by: login });
     }
@@ -180,14 +181,13 @@ function blobAt(git, path) {
   }
 }
 
-async function postStatus(repository, sha, findings) {
-  const open = findings.filter((finding) => !finding.bypass);
+async function postStatus(repository, sha, state, description) {
   await github(`/repos/${repository}/statuses/${sha}`, {
     method: 'POST',
     body: JSON.stringify({
-      state: open.length ? 'failure' : 'success',
+      state,
       context: 'Guardrail baseline',
-      description: statusDescription(findings, open).slice(0, 140),
+      description: description.slice(0, 140),
       target_url: `${process.env.GITHUB_SERVER_URL}/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}`,
     }),
   });
@@ -202,6 +202,14 @@ async function main() {
   const base = resolve(process.env.GUARDRAILS_BASE ?? 'base');
   const git = (...args) => execFileSync('git', ['-C', head, ...args], { encoding: 'utf8' });
   const pull = await github(`/repos/${repository}/pulls/${number}`);
+  const mainBranch = pull.base.repo.default_branch;
+  if (pull.base.ref !== mainBranch) {
+    console.log(
+      `Pull request ${number} targets ${pull.base.ref}. Only pull requests into ${mainBranch} are counted.`,
+    );
+    return;
+  }
+  await postStatus(repository, pull.head.sha, 'pending', 'Counting the pull request.');
   if (git('rev-parse', 'HEAD^2').trim() !== pull.head.sha)
     throw new Error('The merge commit is older than the pull request head. Run this check again.');
   git('worktree', 'add', '--detach', base, 'HEAD^1');
@@ -222,7 +230,13 @@ async function main() {
   console.log(text);
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\`\`\`\n${text}\n\`\`\`\n`);
-  await postStatus(repository, pull.head.sha, findings);
+  const open = findings.filter((finding) => !finding.bypass);
+  await postStatus(
+    repository,
+    pull.head.sha,
+    open.length ? 'failure' : 'success',
+    statusDescription(findings, open),
+  );
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();

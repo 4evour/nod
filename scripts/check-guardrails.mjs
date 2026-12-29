@@ -11,6 +11,7 @@ const raiseFlag = '--raise=';
 const codeFile = /\.[cm]?[jt]sx?$/;
 const lintConfig = '.oxlintrc.json';
 const lintIgnore = '.eslintignore';
+const gitIgnore = /(?:^|\/)\.gitignore$/;
 const anyLintConfig = /(?:^|\/)(?:\.oxlintrc\.jsonc?|oxlint\.config\.[cm]?[jt]s)$/;
 const disableComment =
   /(?:\/\/+|\/\*+|^[ \t]*\*?)[ \t]*(?<directive>(?:oxlint|eslint)-disable[a-z-]*|@ts-(?:ignore|expect-error|nocheck))(?<rest>[^\n]*)/gm;
@@ -109,12 +110,15 @@ export const rules = {
 
 const rulesFor = (path) => Object.entries(rules).filter(([, rule]) => rule.appliesTo(path));
 
-function gitPaths(root, ...args) {
-  const listed = execFileSync('git', ['ls-files', '-z', ...args], {
-    cwd: root,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  });
+export const changesCounts = (path) =>
+  rulesFor(path).length > 0 || gitIgnore.test(path) || path === baselineFile;
+
+function gitPaths(root, args, workTree) {
+  const listed = execFileSync(
+    'git',
+    [...(workTree ? [`--work-tree=${workTree}`] : []), 'ls-files', '-z', ...args],
+    { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  );
   return listed.split('\0').filter(Boolean);
 }
 
@@ -142,10 +146,9 @@ function keyed(path, counted) {
 export const pathOf = (key) => key.split('#')[0];
 
 export function measure(root = repository, { staged = false } = {}) {
-  const listed = gitPaths(root, ...(staged ? [] : ['-co', '--exclude-standard'])).filter(
-    (path) => rulesFor(path).length,
-  );
-  const files = staged ? copyOfIndex(root, listed) : root;
+  const all = gitPaths(root, staged ? [] : ['-co', '--exclude-standard']);
+  const listed = all.filter((path) => rulesFor(path).length);
+  const files = staged ? copyOfIndex(root, all.filter(changesCounts)) : root;
   const counts = Object.fromEntries(Object.keys(rules).map((id) => [id, {}]));
   try {
     for (const path of new Set([lintConfig, ...listed])) {
@@ -156,11 +159,11 @@ export function measure(root = repository, { staged = false } = {}) {
           if (count > 0) counts[id][key] = count;
       }
     }
+    for (const path of gitPaths(root, ['-ci', '--exclude-standard'], staged && files))
+      if (codeFile.test(path)) counts['lint-off'][`${path}#gitignored`] = 1;
   } finally {
     if (staged) rmSync(files, { recursive: true, force: true });
   }
-  for (const path of gitPaths(root, '-ci', '--exclude-standard'))
-    if (codeFile.test(path)) counts['lint-off'][`${path}#gitignored`] = 1;
   return counts;
 }
 

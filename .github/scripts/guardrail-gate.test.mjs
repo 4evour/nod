@@ -91,9 +91,17 @@ test('the pre-commit count reads what is staged', (t) => {
   execFileSync('git', ['-C', root, 'add', '.']);
   writeFileSync(join(root, 'src/server/a.ts'), '');
   writeFileSync(join(root, 'src/server/b.ts'), disable);
-  assert.deepEqual(Object.keys(measure(root, { staged: true })['lint-disable']), [
-    'src/server/a.ts#oxlint-disable',
-  ]);
+  writeFileSync(join(root, '.gitignore'), 'src/server/a.ts\n');
+  const staged = measure(root, { staged: true });
+  assert.deepEqual(Object.keys(staged['lint-disable']), ['src/server/a.ts#oxlint-disable']);
+  assert.equal(Object.hasOwn(staged['lint-off'], 'src/server/a.ts#gitignored'), false);
+  assert.equal(Object.hasOwn(measure(root)['lint-off'], 'src/server/a.ts#gitignored'), true);
+  execFileSync('git', ['-C', root, 'add', '.gitignore']);
+  writeFileSync(join(root, '.gitignore'), '');
+  assert.equal(
+    Object.hasOwn(measure(root, { staged: true })['lint-off'], 'src/server/a.ts#gitignored'),
+    true,
+  );
   assert.deepEqual(Object.keys(measure(root)['lint-disable']), ['src/server/b.ts#oxlint-disable']);
 });
 
@@ -138,6 +146,7 @@ test('a bypass needs write access, the rule, the listed violations and a reason'
       .map((finding) => finding.rule);
   assert.deepEqual(open([person('owner', accept)]), []);
   assert.deepEqual(open([person('guest', accept)]), ['lint-disable']);
+  assert.deepEqual(open([person('owner', `Looks fine.\n${accept}`)]), ['lint-disable']);
   assert.deepEqual(open([{ user: { type: 'Bot', login: 'owner' }, body: accept }]), [
     'lint-disable',
   ]);

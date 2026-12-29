@@ -2,7 +2,7 @@ name: Guardrails
 
 on:
   pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
   issue_comment:
     types: [created, edited, deleted]
   merge_group:
@@ -14,7 +14,8 @@ jobs:
   gate:
     name: Compare with the base branch
     if: >-
-      github.event_name == 'pull_request_target' ||
+      (github.event_name == 'pull_request_target' &&
+      (github.event.action != 'edited' || github.event.changes.base.ref.from)) ||
       (github.event.issue.pull_request && (
       startsWith(github.event.comment.body, '/bypass') ||
       startsWith(github.event.changes.body.from, '/bypass')))

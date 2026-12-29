@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { changesCounts } from '../../scripts/check-guardrails.mjs';
 import { affectedTests, orderTests, readTimings } from './ci-tests.mjs';
 
 const checks = [
@@ -325,14 +326,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       paths === null ||
       paths.some((path) => /^(\.prettier|package\.json$|pnpm-lock\.yaml$)/.test(path));
     const quality = ['format'];
-    if (
-      scope.types ||
-      scope.ci ||
-      paths === null ||
-      paths.some((path) =>
-        /\.[cm]?[jt]sx?$|\.oxlintrc\.json$|^scripts\/guardrails-baseline\.json$/.test(path),
-      )
-    )
+    if (scope.types || scope.ci || paths === null || paths.some(changesCounts))
       quality.push('lint');
     if (scope.types) quality.push('types');
     if (scope.build) quality.push('build');

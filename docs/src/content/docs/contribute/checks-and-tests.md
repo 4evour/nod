@@ -169,11 +169,11 @@ This command only lowers counts.
 
 ### Accept a rise on a pull request
 
-The **Guardrails** workflow counts every pull request again with the checker from `main`, so a pull request can't weaken its own check. It compares each entry and each comment with the base branch. A new violation in one file fails even when the pull request removes one from another file. So does a comment that switches off a different check than the one it replaces. A renamed file keeps its count. A change to the checker, the gate script, or the workflow also fails.
+The **Guardrails** workflow counts every pull request into `main` again with the checker from `main`, so a pull request can't weaken its own check. Changing the target branch to `main` counts it again. Pull requests into other branches get no status. It compares each entry and each comment with the base branch. A new violation in one file fails even when the pull request removes one from another file. So does a comment that switches off a different check than the one it replaces. A renamed file keeps its count. A change to the checker, the gate script, or the workflow also fails.
 
 The result is the **Guardrail baseline** status. Its run lists each rise, the fix, and a comment to copy. Fix the rise, or have a person with write access accept it:
 
-1. Comment on the pull request with the line from the run, for example `/bypass lint-disable 1a2b3c4d: the generated client needs it`. Start the comment with `/bypass`. The rule, the eight characters, and the reason are all required.
+1. Comment on the pull request with the line from the run, for example `/bypass lint-disable 1a2b3c4d: the generated client needs it`. Start the comment with `/bypass`, because a line lower in a comment doesn't count. The rule, the eight characters, and the reason are all required.
 2. Run `node scripts/check-guardrails.mjs --update --raise=lint-disable` and commit the baseline, so `pnpm run lint` passes.
 
 The eight characters identify the violations CI listed. A new or different violation changes them, so it needs a new comment. To withdraw a bypass, edit or delete the comment. Comments from bots and from people without write access don't count. Agents never post a bypass or raise a count.
@@ -184,7 +184,7 @@ The status doesn't block a merge yet. An administrator adds **Guardrail baseline
 
 ### When the check can't finish or blocks merges
 
-If a run can't finish, the status shows an error instead of staying pending. Open the run for the reason, then run it again. This happens when the pull request has conflicts, or when GitHub hasn't rebuilt its merge commit yet.
+The status is pending while a run counts. If the run can't finish, the status shows an error. Open the run for the reason, then run it again. This happens when the pull request has conflicts, or when GitHub hasn't rebuilt its merge commit yet.
 
 In the merge queue, the workflow marks the queued commit as checked. The pull request passed before it joined the queue, and `pnpm run lint` still compares the queued commit with the baseline.
 
