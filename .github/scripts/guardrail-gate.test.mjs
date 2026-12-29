@@ -105,6 +105,15 @@ test('the pre-commit count reads what is staged', (t) => {
   assert.deepEqual(Object.keys(measure(root)['lint-disable']), ['src/server/b.ts#oxlint-disable']);
 });
 
+test('a file name cannot start a workflow command in the run log', () => {
+  const key = '::add-mask::a.ts\n::error::b.ts#oxlint-disable';
+  const [{ lines }] = decide([{ rule: 'lint-disable', key, was: 0, now: 1 }], [], []);
+  assert.equal(
+    lines.some((line) => /[\r\n]/.test(line) || line.trimStart().startsWith('::')),
+    false,
+  );
+});
+
 test('a baseline count that is not a whole number is refused', () => {
   assert.throws(() => validBaseline({ 'lint-disable': { 'src/server': '1' } }));
   assert.throws(() => validBaseline({ 'lint-disable': 3 }));

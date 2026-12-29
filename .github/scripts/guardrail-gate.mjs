@@ -73,7 +73,9 @@ function riseFindings(rises) {
   return Object.entries(byRule).map(([rule, found]) => ({
     rule,
     fingerprint: fingerprintOf(found.map((rise) => `${rise.key}=${rise.now}`)),
-    lines: found.map((rise) => `${rise.key}: ${rise.now}, the base branch has ${rise.was}`),
+    lines: found.map(
+      (rise) => `${JSON.stringify(rise.key)}: ${rise.now}, the base branch has ${rise.was}`,
+    ),
     fix: rules[rule].fix,
   }));
 }
@@ -229,7 +231,10 @@ async function main() {
   const text = report(findings);
   console.log(text);
   if (process.env.GITHUB_STEP_SUMMARY)
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\`\`\`\n${text}\n\`\`\`\n`);
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      `\`\`\`\n${text.replaceAll('`', "'")}\n\`\`\`\n`,
+    );
   const open = findings.filter((finding) => !finding.bypass);
   await postStatus(
     repository,

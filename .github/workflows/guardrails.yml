@@ -37,6 +37,11 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
+      # Audited: the pull request is read as data and none of its code runs. The gate and the
+      # checker come from the default branch, only read-only git commands and text reads touch
+      # this checkout, symlinks are skipped, nothing is installed or built, and credentials are
+      # not kept.
+      # nosemgrep: yaml.github-actions.security.pull-request-target-code-checkout.pull-request-target-code-checkout
       - name: Check out the pull request as data
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
