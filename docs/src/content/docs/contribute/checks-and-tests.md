@@ -188,6 +188,12 @@ The status is pending while a run counts. If the run can't finish, the status sh
 
 In the merge queue, the workflow marks the queued commit as checked. The pull request passed before it joined the queue, and `pnpm run lint` still compares the queued commit with the baseline.
 
+GitHub doesn't start workflows for a pull request that another workflow opened. **Release desktop** starts the Guardrails run for its release pull request. For any other one, start it by hand:
+
+```sh title="Terminal"
+gh workflow run guardrails.yml --repo n8n-io/nod --ref main -f pull_request=<number>
+```
+
 A bug in the gate needs more care, because the gate runs from `main`:
 
 - A pull request that fixes the gate is still judged by the broken copy. It also changes a guarded file, so it needs a `/bypass checker` comment.

@@ -80,3 +80,4 @@ jobs:
         run: |
           gh workflow run ci.yml --ref release/desktop
           gh workflow run pr-title.yml --ref release/desktop -f pull_request="$PR_NUMBER"
+          gh workflow run guardrails.yml --ref main -f pull_request="$PR_NUMBER"

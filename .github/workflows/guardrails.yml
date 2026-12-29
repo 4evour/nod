@@ -7,6 +7,12 @@ on:
     types: [created, edited, deleted]
   merge_group:
     types: [checks_requested]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: PR number for a bot-created branch
+        type: string
+        required: true
 
 permissions: {}
 
@@ -14,6 +20,7 @@ jobs:
   gate:
     name: Compare with the base branch
     if: >-
+      github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request_target' &&
       (github.event.action != 'edited' || github.event.changes.base.ref.from)) ||
       (github.event.issue.pull_request && (
@@ -22,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: guardrails-${{ github.event.pull_request.number || github.event.issue.number }}
+      group: guardrails-${{ github.event.pull_request.number || github.event.issue.number || inputs.pull_request }}
       cancel-in-progress: true
     permissions:
       contents: read
@@ -45,20 +52,20 @@ jobs:
       - name: Check out the pull request as data
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: refs/pull/${{ github.event.pull_request.number || github.event.issue.number }}/merge
+          ref: refs/pull/${{ github.event.pull_request.number || github.event.issue.number || inputs.pull_request }}/merge
           path: pr
           fetch-depth: 2
           persist-credentials: false
       - name: Count the pull request with the checker from main
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pull_request }}
         run: node .github/scripts/guardrail-gate.mjs
       - name: Report a run that could not finish
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pull_request }}
         run: |
           sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.sha)
           gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" \
