@@ -5,6 +5,8 @@ on:
     types: [opened, reopened, synchronize, ready_for_review]
   issue_comment:
     types: [created, edited, deleted]
+  merge_group:
+    types: [checks_requested]
 
 permissions: {}
 
@@ -46,3 +48,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: node .github/scripts/guardrail-gate.mjs
+      - name: Report a run that could not finish
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.sha)
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" \
+            -f state=error \
+            -f context='Guardrail baseline' \
+            -f description='The check could not finish. Open the run for the reason, then run it again.' \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  queue:
+    name: Carry the result into the merge queue
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Mark the queued commit as checked
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUED_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$QUEUED_SHA" \
+            -f state=success \
+            -f context='Guardrail baseline' \
+            -f description='Checked on the pull request before it joined the queue.'

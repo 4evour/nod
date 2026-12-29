@@ -179,8 +179,30 @@ The result is the **Guardrail baseline** status. Its run lists each rise, the fi
 The eight characters identify the violations CI listed. A new or different violation changes them, so it needs a new comment. To withdraw a bypass, edit or delete the comment. Comments from bots and from people without write access don't count. Agents never post a bypass or raise a count.
 
 :::caution
-The status blocks a merge only after an administrator adds **Guardrail baseline** to the required checks for `main`.
+The status doesn't block a merge yet. An administrator adds **Guardrail baseline** to the required checks for `main` only after it has run cleanly on real pull requests.
 :::
+
+### When the check can't finish or blocks merges
+
+If a run can't finish, the status shows an error instead of staying pending. Open the run for the reason, then run it again. This happens when the pull request has conflicts, or when GitHub hasn't rebuilt its merge commit yet.
+
+In the merge queue, the workflow marks the queued commit as checked. The pull request passed before it joined the queue, and `pnpm run lint` still compares the queued commit with the baseline.
+
+A bug in the gate needs more care, because the gate runs from `main`:
+
+- A pull request that fixes the gate is still judged by the broken copy. It also changes a guarded file, so it needs a `/bypass checker` comment.
+- A bug that only breaks `pnpm run lint` is easier. CI runs the checker from the pull request there, so the fix passes on its own.
+
+If the status blocks every merge, there are two ways out:
+
+1. An administrator removes **Guardrail baseline** from the required checks, merges the fix, and adds it back.
+2. A person with write access sets the status on the head commit by hand, and says why in a comment on the pull request:
+
+   ```sh title="Terminal"
+   gh api repos/n8n-io/nod/statuses/<sha> -f state=success -f context='Guardrail baseline' -f description='<reason>'
+   ```
+
+Setting the status by hand skips the gate, so treat it like a bypass. Agents never do it.
 
 ## Checks for affected areas
 
