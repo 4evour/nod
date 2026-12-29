@@ -1,0 +1,48 @@
+name: Guardrails
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions: {}
+
+jobs:
+  gate:
+    name: Compare with the base branch
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event.issue.pull_request && (
+      startsWith(github.event.comment.body, '/bypass') ||
+      startsWith(github.event.changes.body.from, '/bypass')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: guardrails-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Check out the checker from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+      - name: Check out the pull request as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number || github.event.issue.number }}/merge
+          path: pr
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Count the pull request with the checker from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: node .github/scripts/guardrail-gate.mjs
