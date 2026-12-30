@@ -114,24 +114,31 @@ test('a renamed file keeps its count', (t) => {
   assert.equal(countRises(base, head).length, 1);
 });
 
-test('a new effect is a rise, also when it moves into a shared hook folder', (t) => {
+test('a new effect is a rise, also under another name or in a shared hook folder', (t) => {
+  const plain = "import { useEffect } from 'react';\n";
   const effect = 'useEffect(() => {}, []);\n';
   const page = 'src/web/pages/a.tsx';
   const hook = 'src/web/hooks/use-a.ts';
-  const base = tree(t, { [page]: effect, [hook]: '', 'src/server/a.ts': '' });
+  const base = tree(t, { [page]: plain + effect, [hook]: '', 'src/server/a.ts': '' });
   const risen = (files) => countRises(base, tree(t, { [hook]: '', ...files }));
-  assert.deepEqual(risen({ [page]: effect + effect }), [
-    { rule: 'effect', key: page, was: 1, now: 2 },
+  assert.deepEqual(risen({ [page]: plain + effect + effect }), [
+    { rule: 'effect', key: `${page}#calls`, was: 1, now: 2 },
   ]);
   assert.deepEqual(risen({ [page]: '', [hook]: effect }), [
-    { rule: 'effect-shared', key: hook, was: 0, now: 1 },
+    { rule: 'effect-shared', key: `${hook}#calls`, was: 0, now: 1 },
   ]);
-  const renamed = "import { useLayoutEffect as run } from 'react';\n";
-  assert.deepEqual(keysOf(risen({ [page]: renamed + effect })), [page]);
-  assert.deepEqual(keysOf(risen({ [page]: effect, 'desktop/ui/setup.tsx': effect })), [
-    'desktop/ui/setup.tsx',
+  const renamed =
+    "import { useEffect as run } from 'react';\nrun(() => {}, []);\nrun(() => {}, []);\n";
+  assert.deepEqual(keysOf(risen({ [page]: renamed })), [`${page}#renamed`]);
+  assert.deepEqual(keysOf(risen({ [page]: `${plain}${effect}const run = useEffect;\n` })), [
+    `${page}#renamed`,
   ]);
-  assert.deepEqual(risen({ [page]: effect, 'src/server/a.ts': effect }), []);
+  const manyNames = "import {\n  useEffect,\n  useState,\n} from 'react';\n";
+  assert.deepEqual(risen({ [page]: manyNames + effect }), []);
+  assert.deepEqual(keysOf(risen({ [page]: plain + effect, 'desktop/ui/setup.tsx': effect })), [
+    'desktop/ui/setup.tsx#calls',
+  ]);
+  assert.deepEqual(risen({ [page]: plain + effect, 'src/server/a.ts': effect }), []);
 });
 
 test('accepting a rise needs the label and a reason', () => {

@@ -15,7 +15,11 @@ const alwaysRead = [lintConfig, packageFile, ...checkFiles];
 const anyLintConfig = /(?:^|\/)(?:\.oxlintrc\.jsonc?|oxlint\.config\.[cm]?[jt]s)$/;
 const disableComment =
   /(?:\/\/+|\/\*+|^[ \t]*\*?)[ \t]*(?<directive>(?:oxlint|eslint)-disable[a-z-]*|@ts-(?:ignore|expect-error|nocheck))(?<rest>[^\n]*)/gm;
-const effectCall = /(?<![\w$])use(?:Layout|Insertion)?Effect\s*(?:\(|as\s)/g;
+const effectName = String.raw`(?<![\w$])use(?:Layout|Insertion)?Effect(?![\w$])`;
+const effectMention = new RegExp(effectName, 'g');
+const effectCall = new RegExp(String.raw`${effectName}\s*\(`, 'g');
+const effectRename = new RegExp(String.raw`${effectName}\s+as\s`, 'g');
+const namedImport = /import\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{[^}]*\}\s*from\s*['"][^'"]+['"]/g;
 const effectFolders = ['src/web/', 'desktop/ui/'];
 const effectHomes = ['src/web/hooks/', 'src/web/ui/'];
 const lintCategories = [
@@ -99,7 +103,17 @@ function disabledChecks(text) {
 const within = (path, folders) => folders.some((folder) => path.startsWith(folder));
 const effectCode = (path) => within(path, effectFolders) && codeFile.test(path);
 const effectHome = (path) => within(path, effectHomes);
-const effects = (text) => text.match(effectCall)?.length ?? 0;
+
+function effects(text) {
+  let renamed = 0;
+  const code = text.replaceAll(namedImport, (clause) => {
+    renamed += clause.match(effectRename)?.length ?? 0;
+    return '';
+  });
+  const calls = code.match(effectCall)?.length ?? 0;
+  renamed += (code.match(effectMention)?.length ?? 0) - calls;
+  return { calls, renamed };
+}
 
 const hashOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 8);
 
@@ -120,7 +134,7 @@ export const rules = {
     count: disabledChecks,
   },
   effect: {
-    fix: 'Do not add useEffect, useLayoutEffect or useInsertionEffect to a page or component, and do not rename the import. Work the value out while rendering, or do the work in the event handler that causes it. Read server data with usePageData. For anything else, use a hook from src/web/hooks.',
+    fix: 'Do not add useEffect, useLayoutEffect or useInsertionEffect to a page or component, and do not call one under another name. Work the value out while rendering, or do the work in the event handler that causes it. Read server data with usePageData. For anything else, use a hook from src/web/hooks.',
     appliesTo: (path) => effectCode(path) && !effectHome(path),
     count: effects,
   },

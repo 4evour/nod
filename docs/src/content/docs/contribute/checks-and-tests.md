@@ -141,13 +141,13 @@ Secret scanning skips its generic keyword check in tests and fixtures. Known key
 
 The **Guardrails** workflow compares each pull request with its base branch. It counts patterns the project wants fewer of, and fails when a count is higher than on the base branch. The message names the fix.
 
-| Rule            | What it counts                                                                                                                                                 |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lint-off`      | Each setting that makes Oxlint check less. See the list below.                                                                                                 |
-| `lint-disable`  | `oxlint-disable`, `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck` comments in JavaScript, TypeScript, Astro, Vue, and Svelte files.      |
-| `effect`        | `useEffect`, `useLayoutEffect`, and `useInsertionEffect` calls and renamed imports under `src/web` and `desktop/ui`, outside `src/web/hooks` and `src/web/ui`. |
-| `effect-shared` | The same calls inside `src/web/hooks` and `src/web/ui`.                                                                                                        |
-| `check`         | A change to `scripts/check-guardrails.mjs`, to the Guardrails workflow, or to the `lint` script in `package.json`.                                             |
+| Rule            | What it counts                                                                                                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lint-off`      | Each setting that makes Oxlint check less. See the list below.                                                                                                                                                |
+| `lint-disable`  | `oxlint-disable`, `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck` comments in JavaScript, TypeScript, Astro, Vue, and Svelte files.                                                     |
+| `effect`        | `useEffect`, `useLayoutEffect`, and `useInsertionEffect` calls under `src/web` and `desktop/ui`, outside `src/web/hooks` and `src/web/ui`. Any other use of these names counts too, such as a renamed import. |
+| `effect-shared` | The same calls inside `src/web/hooks` and `src/web/ui`.                                                                                                                                                       |
+| `check`         | A change to `scripts/check-guardrails.mjs`, to the Guardrails workflow, or to the `lint` script in `package.json`.                                                                                            |
 
 `lint-off` counts one entry for each of these:
 
