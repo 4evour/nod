@@ -43,7 +43,7 @@ pnpm run test:integration
 pnpm run build
 ```
 
-`pnpm run check` checks types, lint rules, import boundaries, and formatting. `pnpm run check:ui` checks component CSS ownership, `@keyframes` reachability, and conflicting selectors across independent stylesheets under `src/web`. `pnpm run typecheck` uses the pinned Bun type checker. `pnpm run lint` runs Oxlint and the import checks. `pnpm install` installs both tools. The application and its tests still run on Node.js. `pnpm test` runs deterministic tests and skips database cases without `TEST_DATABASE_URL`. The integration command runs every test in Linux with disposable PostgreSQL and Chromium fixtures. The build command checks types and builds the app.
+`pnpm run check` checks types, lint rules, import boundaries, and formatting. `pnpm run check:ui` checks component CSS ownership, `@keyframes` reachability, and conflicting selectors across independent stylesheets under `src/web`. `pnpm run typecheck` uses the pinned Bun type checker. `pnpm run lint` runs Oxlint, the import checks, and `check:ui`. `pnpm install` installs both tools. The application and its tests still run on Node.js. `pnpm test` runs deterministic tests and skips database cases without `TEST_DATABASE_URL`. The integration command runs every test in Linux with disposable PostgreSQL and Chromium fixtures. The build command checks types and builds the app.
 
 ### Check startup size
 
@@ -136,6 +136,62 @@ Build the server image for Linux arm64 and amd64. Check that the browser command
 | Pre-push   | `pnpm run typecheck` and `pnpm run lint` run in parallel.                                                                        |
 
 Secret scanning skips its generic keyword check in tests and fixtures. Known key formats fail everywhere, so keep test values synthetic.
+
+## Keep counts from rising
+
+The **Guardrails** workflow compares each pull request with its base branch. It counts patterns the project wants fewer of, and fails when a count is higher than on the base branch. The message names the fix.
+
+| Rule            | What it counts                                                                                                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lint-off`      | Each setting that makes Oxlint check less. See the list below.                                                                                                                                                |
+| `lint-disable`  | `oxlint-disable`, `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck` comments in JavaScript, TypeScript, Astro, Vue, and Svelte files.                                                     |
+| `effect`        | `useEffect`, `useLayoutEffect`, and `useInsertionEffect` calls under `src/web` and `desktop/ui`, outside `src/web/hooks` and `src/web/ui`. Any other use of these names counts too, such as a renamed import. |
+| `effect-shared` | The same calls inside `src/web/hooks` and `src/web/ui`.                                                                                                                                                       |
+| `check`         | A change to `scripts/check-guardrails.mjs`, to the Guardrails workflow, or to the `lint` script in `package.json`.                                                                                            |
+
+`lint-off` counts one entry for each of these:
+
+- A rule or category in `.oxlintrc.json` that is not an error, including rules in `overrides`.
+- An Oxlint plugin that `.oxlintrc.json` leaves off.
+- An ignore pattern or an `extends` entry in `.oxlintrc.json`.
+- A pattern in `.eslintignore`.
+- A second Oxlint config file, anywhere in the repository.
+- A tracked code file that `.gitignore` hides from Oxlint.
+
+Without `.oxlintrc.json`, every category counts as off.
+
+Effects are counted per file. The ones already in a page or component stay, and a pull request can't add one. Work the value out while rendering, do the work in the event handler that causes it, or use a hook from `src/web/hooks`. A new effect in `src/web/hooks` or `src/web/ui` also raises a count, so a person reads each one before it merges. Moving effects into a new file raises that file's count, even when the total stays the same.
+
+The workflow compares each entry on its own. A new violation in one file fails even when the pull request removes one from another file. So does a comment that switches off a different check than the one it replaces. A renamed file keeps its count.
+
+The workflow runs the checker from the base branch, so a pull request can't change the copy that judges it. There is no baseline file to keep up to date.
+
+Run the same comparison before you push:
+
+```sh title="Terminal"
+pnpm run check:guardrails
+```
+
+It compares your working tree with the commit where your branch left `origin/main`.
+
+### Accept a rise
+
+Fix the rise when you can. When a rise is the right call for now, a person accepts it on the pull request:
+
+1. Add a line to the pull request description, such as `Guardrail reason: the generated client needs it`.
+2. Add the `guardrail-rise` label.
+
+Both are required, and the workflow runs again when either changes. The label covers every rise in the pull request, so read the run's list before you add it. Agents never add the label or the reason.
+
+:::caution
+**Guardrail counts** doesn't block a merge yet. An administrator adds it to the required checks for `main` only after it has run cleanly on real pull requests.
+:::
+
+### Limits
+
+- The workflow file comes from the pull request, so a pull request can edit it or remove the comparison. The run lists a changed workflow only while the comparison still runs. Review every change to `.github/workflows/guardrails.yml` by hand.
+- GitHub doesn't start workflows for a pull request that another workflow opened, such as the desktop release pull request. Its first run starts when a person marks it ready for review.
+- A pull request that fixes a bug in the checker is still judged by the copy on the base branch.
 
 ## Checks for affected areas
 
@@ -351,7 +407,7 @@ flowchart TD
 
 A daily CI run at 03:17 UTC uses every check, including both Mac architectures and full Windows update acceptance. A manual CI run also uses every check, except a run on `release/desktop`, which compares that branch with `main`. The shared runner fetches two commits to read the merge base. A manual run on `release/desktop` fetches full history. If that base is unavailable, CI runs every check. New pull request commits cancel older runs for that pull request. Main runs stay bound to each commit because releases require CI to pass on their exact source. Daily runs have a separate group so a push cannot cancel them.
 
-The daily and manual Windows startup job also tests WSL errors, unfinished registrations, occupied disk folders, and a computer that lost its WSL registration but kept its disk.
+The daily and manual Windows startup job also tests WSL errors, unfinished registrations, occupied disk folders, a computer that lost its WSL registration but kept its disk, and a damaged record of a working computer.
 
 On a restart with a disposable chat profile, Windows UI Automation opens chat search, types a digit and clears it repeatedly. It checks that the clear button appears and disappears and that focus returns to search. It never sends a message. The check runs for two minutes after an upgrade, or 30 seconds on a fresh installation for pull requests that change desktop startup, chat, avatars or the probe. A gap over two seconds fails the check. A separate watchdog stops the probe if Windows stops answering.
 

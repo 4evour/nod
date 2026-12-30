@@ -843,23 +843,18 @@ export async function createApp(dependencies: AppDependencies = {}) {
         result.code === 'not_found' ? 404 : result.code === 'invalid_option' ? 400 : 409;
       return reply.code(status).send({
         error:
-          result.code === 'expired'
-            ? 'This card option has expired.'
-            : result.code === 'closed'
-              ? 'This card is no longer open for selection.'
-              : result.code === 'invalid_option'
-                ? 'Choose an available option.'
-                : 'Interaction not found.',
+          result.code === 'closed'
+            ? 'This card is no longer open for selection.'
+            : result.code === 'invalid_option'
+              ? 'Choose an available option.'
+              : 'Interaction not found.',
         code: `interaction_${result.code}`,
         status: result.status,
       });
     }
     refresh();
     return {
-      interactionId: result.interaction.id,
       status: result.interaction.status,
-      selectedOptionIds: result.interaction.selectedOptionIds,
-      alreadySelected: result.alreadySelected,
       ...('submitted' in result ? { submitted: result.submitted } : {}),
     };
   });
@@ -886,7 +881,12 @@ export async function createApp(dependencies: AppDependencies = {}) {
     return cancelTurns(
       client,
       threadId,
-      { sessionId, withdrawRequest: true, withdrawWholeRequest: false },
+      {
+        sessionId,
+        withdrawRequest: true,
+        withdrawWholeRequest: false,
+        reason: 'question_dismissed',
+      },
       capture,
       'owner',
     );
@@ -1097,9 +1097,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     }
     refresh();
     return {
-      interactionId: result.cancelledInteraction.interaction.id,
       status: result.cancelledInteraction.interaction.status,
-      alreadyCancelled: result.cancelledInteraction.alreadyCancelled,
     };
   });
   app.post('/api/conversation/restart-context', async (request) => {
@@ -1483,7 +1481,6 @@ export async function createApp(dependencies: AppDependencies = {}) {
     if (await blocked()) return reply.code(423).send({ error: paused });
     if (!screen) return reply.code(404).send({ error: 'There is no browser screen yet.' });
     const screenStatus = dependencies.computer?.screenStatus(browserId);
-    reply.header('X-Screen-State', screenStatus?.state ?? 'live');
     if (screenStatus?.capturedAt) reply.header('X-Screen-Captured-At', screenStatus.capturedAt);
     return reply.type('image/png').send(screen);
   }

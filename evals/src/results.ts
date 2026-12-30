@@ -23,7 +23,6 @@ export interface Diagnosis {
   blame: 'agent' | 'scenario' | 'mock' | 'harness';
   turningPoint: string;
   fix: string;
-  confidence: number;
 }
 
 export interface AttemptResult {
@@ -77,6 +76,8 @@ export interface AttemptResult {
   };
   final: string;
   transcript: string;
+  reviewChat?: Array<{ role: 'user' | 'assistant'; text: string; attachment: boolean }>;
+  approvalRoute?: Array<{ action: string; status: string }>;
   groundTruth: string;
   diagnosis?: Diagnosis;
 }

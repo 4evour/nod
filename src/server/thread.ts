@@ -1,5 +1,5 @@
 import { resolveMentions } from '../shared/bot-mentions.ts';
-import type { BotMention } from '../shared/contracts.ts';
+import type { BotMention, TaskCancelReason } from '../shared/contracts.ts';
 
 import {
   mapFrame,
@@ -38,7 +38,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, join, posix } from 'node:path';
 import { PgBoss } from 'pg-boss';
 import type { Pool, PoolClient } from 'pg';
-import { cancellationTransaction, pool, poolSize } from './db.ts';
+import { cancellationTransaction, databaseLoad, pool, poolSize } from './db.ts';
+import { failureReason } from '../shared/failures.mjs';
 import { afterCommit, afterRollback, transaction } from './transaction.ts';
 import { fileBytes } from '../shared/files.ts';
 import {
@@ -61,7 +62,12 @@ import { SpeechLanguageError, type SpeechService } from './speech.ts';
 import type { GeneratedAudio } from '../ports/speech.ts';
 import type { PreviewImage } from '../ports/link-preview.ts';
 import type { Artifact, MessageReaction, SpeechReplyMode } from '../shared/contracts.ts';
-import type { BrowserStep, RuntimeContext, RuntimeResult } from '../ports/agent.ts';
+import type {
+  BrowserStep,
+  IntegrationAdmission,
+  RuntimeContext,
+  RuntimeResult,
+} from '../ports/agent.ts';
 import { integrationResultSucceeded } from '../ports/integrations.ts';
 import {
   appConfirmation,
@@ -89,6 +95,8 @@ import {
 import { attachmentKind } from '../shared/attachment-kind.ts';
 import { inlineAppResult, noMailCheck, type MailCheck } from './integration-result.ts';
 import { saveIntegrationFiles } from './integration-files.ts';
+import { IntegrationError } from './integration-connection.ts';
+import { assertStartedByOwner } from './owner-started.ts';
 import { spendingLimitReached, spendingLimitText } from './ledger.ts';
 import type { ExecutionEvent } from '../shared/execution.ts';
 import { modelProviderNames, type ModelSelection, type WorkKind } from '../shared/models.ts';
@@ -426,7 +434,7 @@ export interface ThreadDependencies {
     turn: TurnRef,
     action: string,
     args: Record<string, unknown>,
-    options: { signal: AbortSignal; admit?: (asks: boolean, read?: boolean) => Promise<void> },
+    options: { signal: AbortSignal; admit?: IntegrationAdmission },
   ) => Promise<unknown>;
   connections?: (
     action: 'list' | 'discover' | 'connect' | 'propose',
@@ -675,7 +683,7 @@ export async function insertBugReportDraft(
   });
 }
 
-export async function validatePresentationImages(
+async function validatePresentationImages(
   client: PoolClient,
   ownerId: string,
   threadId: string,
@@ -1325,13 +1333,14 @@ export async function cancelTurns(
   client: PoolClient,
   threadId: string,
   scope: {
+    reason: TaskCancelReason;
     sessionId?: string;
     background?: boolean;
     botId?: string | null;
     all?: boolean;
     withdrawRequest?: boolean;
     withdrawWholeRequest?: boolean;
-  } = {},
+  },
   analytics?: CaptureAnalytics,
   actor: 'owner' | 'agent' = 'owner',
 ) {
@@ -1394,8 +1403,8 @@ export async function cancelTurns(
   const cancelledTasks = taskIds.length
     ? (
         await client.query<{ title: string; session_id: string; bot_id: string | null }>(
-          "UPDATE tasks SET state='cancelled',closed_at=now(),updated_at=now() WHERE id=ANY($1::uuid[]) AND owner_id=$2 AND state='open' RETURNING title,session_id,bot_id",
-          [taskIds, ownerId],
+          "UPDATE tasks SET state='cancelled',cancel_reason=$3,closed_at=now(),updated_at=now() WHERE id=ANY($1::uuid[]) AND owner_id=$2 AND state='open' RETURNING title,session_id,bot_id",
+          [taskIds, ownerId, scope.reason],
         )
       ).rows
     : [];
@@ -1434,7 +1443,13 @@ export async function stopThread(
 ) {
   const capture = snapshotAnalytics(analytics);
   const cancelled = await cancellationTransaction(
-    async (client) => cancelTurns(client, (await lockThread(client)).id, scope, capture),
+    async (client) =>
+      cancelTurns(
+        client,
+        (await lockThread(client)).id,
+        { ...scope, reason: scope.botId ? 'owner_stopped_bot' : 'owner_stopped_all' },
+        capture,
+      ),
     pool,
   );
   abortTurns(cancelled.ids);
@@ -1448,7 +1463,12 @@ export async function resetThread(expectedThreadId: string, analytics?: CaptureA
     const thread = await lockThread(client);
     if (thread.id !== expectedThreadId)
       throw httpError('This conversation has changed. Reload it before clearing messages.');
-    const cancelled = await cancelTurns(client, thread.id, { all: true }, capture);
+    const cancelled = await cancelTurns(
+      client,
+      thread.id,
+      { all: true, reason: 'chat_cleared' },
+      capture,
+    );
     await client.query('UPDATE threads SET archived_at=now(),updated_at=now() WHERE id=$1', [
       thread.id,
     ]);
@@ -1533,7 +1553,11 @@ export async function clearChatContext(
       chatStop = new AbortController();
       previous.abort(clearedIntakeError());
     });
-    await cancelTurns(client, thread.id, { sessionId: thread.id, withdrawRequest: false });
+    await cancelTurns(client, thread.id, {
+      sessionId: thread.id,
+      withdrawRequest: false,
+      reason: 'chat_cleared',
+    });
     const turnId = randomUUID();
     await client.query(
       `INSERT INTO turns(id,owner_id,thread_id,session_id,source,source_id,message_id,prompt,channel,status,finished_at)
@@ -1934,21 +1958,39 @@ function failureText(error: unknown) {
 }
 
 function hostFailure(error: unknown) {
-  for (const value of [error, (error as { cause?: unknown } | null | undefined)?.cause]) {
-    const { code, address, syscall } = (value ?? {}) as {
-      code?: unknown;
-      address?: unknown;
-      syscall?: unknown;
-    };
-    if (code === 'ENOSPC' || code === 'EDQUOT')
+  const database = URL.parse(databaseUrl ?? '');
+  const { cause, errors } = (error ?? {}) as { cause?: unknown; errors?: unknown };
+  for (const value of [error, cause, ...(Array.isArray(errors) ? errors : [])]) {
+    const { code, message, address, hostname, port, syscall } = (value ?? {}) as Record<
+      string,
+      unknown
+    >;
+    const reason = failureReason({ code });
+    const detail = failureText((error as Error | null)?.message ? error : value);
+    if (reason === 'no-space')
       return {
         expected: true,
-        text: `This computer is out of disk space, so Nod couldn't save its work (${failureText(error)}). Free up some space, then reply to continue.`,
+        text: `This computer is out of disk space, so Nod couldn't save its work (${detail}). Free up some space, then reply to continue.`,
       };
-    if (syscall === 'connect' && typeof address === 'string' && loopbackHost(address))
+    if (reason === 'read-only')
+      return {
+        expected: true,
+        text: `Nod couldn't save its work because its storage is read-only (${detail}). Make it writable again, then reply to continue.`,
+      };
+    if (failureReason({ message }) === 'timeout')
       return {
         expected: false,
-        text: `Nod lost the connection to a service it runs on this computer (${failureText(error)}). Restart Nod, then reply to continue. If it keeps happening, restart this computer.`,
+        text: `Nod's database did not answer in time (${message}). The computer it runs on may be busy or its disk slow. Reply to continue.`,
+      };
+    if (
+      (syscall === 'connect' &&
+        ((typeof address === 'string' && loopbackHost(address)) ||
+          port === Number(database?.port || 5432))) ||
+      (syscall === 'getaddrinfo' && hostname === database?.hostname)
+    )
+      return {
+        expected: false,
+        text: `Nod lost the connection to a service it runs on this computer (${detail}). Restart Nod, then reply to continue. If it keeps happening, restart this computer.`,
       };
   }
 }
@@ -2244,7 +2286,7 @@ export async function sweepExpiredTurns({
   return swept;
 }
 
-export async function reconcileQueuedTurns() {
+async function reconcileQueuedTurns() {
   if (stopping) return;
   const { rows } = await pool.query<{ thread_id: string }>(
     `SELECT DISTINCT u.thread_id FROM turns u JOIN threads th ON th.id=u.thread_id
@@ -2410,6 +2452,45 @@ async function loadMessage(messageId: string | null) {
   };
 }
 
+async function deviceOrigin(
+  turn: {
+    id: string;
+    thread_id: string;
+    source: TurnSource;
+    message_id: string | null;
+    parent_turn_id: string | null;
+    proactive: boolean;
+  },
+  dependencies: ThreadDependencies,
+) {
+  if (
+    turn.proactive ||
+    !(dependencies.localFiles || dependencies.computerUse || dependencies.chromeBrowser)
+  )
+    return;
+  if (!turn.parent_turn_id && turn.source !== 'schedule')
+    return turn.source === 'user' && turn.message_id ? 'user' : undefined;
+  const root = await assertStartedByOwner(
+    pool,
+    ownerId,
+    { turnId: turn.id, threadId: turn.thread_id },
+    'This work cannot use personal device tools.',
+  ).catch((error: unknown) => {
+    if (error instanceof IntegrationError && error.statusCode === 403) return;
+    if (error instanceof Error && 'code' in error && error.code === 'owner_instruction_unavailable')
+      return;
+    throw error;
+  });
+  if (!root) return;
+  if (root === turn.id) return turn.source;
+  return (
+    await pool.query<{ source: string }>(
+      'SELECT source FROM turns WHERE id=$1 AND owner_id=$2 AND thread_id=$3',
+      [root, ownerId, turn.thread_id],
+    )
+  ).rows[0]?.source;
+}
+
 async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
   const threadId = turn.thread_id as string;
   const sourceMessageId: string | null = turn.message_id ?? null;
@@ -2428,6 +2509,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
     language,
     team,
     approvals,
+    origin,
   ] = await Promise.all([
     loadMessage(sourceMessageId),
     pool.query(
@@ -2498,6 +2580,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
          ORDER BY a.created_at DESC,a.id DESC LIMIT 10`,
       [ownerId, threadId, turn.bot_id ?? null],
     ),
+    deviceOrigin(turn, dependencies),
   ]);
   const preference = preferences.rows[0];
   const bot = team.rows.find((row) => row.id === turn.bot_id);
@@ -2558,13 +2641,13 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
       conversationLanguage: language,
       ...(learnedSkills?.length ? { learnedSkills } : {}),
       ...(connectedApps ? { connectedApps } : {}),
-      ...(dependencies.localFiles ? { localFiles: true } : {}),
-      ...(dependencies.computerUse
+      ...(origin && dependencies.localFiles ? { localFiles: true } : {}),
+      ...(origin && dependencies.computerUse
         ? preference?.computer_use
           ? { computerUse: true }
           : { computerUseOff: true }
         : {}),
-      ...(dependencies.chromeBrowser
+      ...(origin === 'user' && dependencies.chromeBrowser
         ? preference?.chrome_browser
           ? { chromeBrowser: true }
           : { chromeBrowserOff: true }
@@ -3746,7 +3829,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       if (result.status === 'failed') return;
       if (result.status === 'succeeded') {
         await cardInteractions.fulfillSession(client, turn.session_id);
-        if (!(await finishTurn(client, turnId, 'succeeded'))) return;
+        if (!(await finishTurn(client, turnId, 'succeeded', { error: result.error }))) return;
         const notice = await scheduleRunNotice(client, turnId, { outcome: 'ran' });
         if (notice?.type === 'schedule-run')
           await insertAssistantMessage(
@@ -3936,12 +4019,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         threadId,
         turnId,
         sessionId: turn.session_id,
-        databasePool: {
-          max: pool.options.max,
-          total: pool.totalCount,
-          idle: pool.idleCount,
-          waiting: pool.waitingCount,
-        },
+        databasePool: databaseLoad(),
       });
       const retryableReadOnly =
         (failure === 'offline' ||

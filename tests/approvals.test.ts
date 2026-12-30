@@ -28,6 +28,7 @@ import type { MemoryCurator } from '../src/ports/memory-curator.ts';
 import { IntegrationConnectionError } from '../src/ports/integrations.ts';
 import { ModelServiceError } from '../src/providers/model-error.ts';
 import { telegramText, whatsappText } from '../src/providers/chat-sdk/format.ts';
+import type { Task } from '../src/shared/contracts.ts';
 import { createAnalytics, snapshotAnalytics } from '../src/server/analytics.ts';
 import { accessCookie, accessKey, registerLocalAccess } from '../src/server/access.ts';
 import { appConfirmation } from '../src/ports/agent.ts';
@@ -49,7 +50,7 @@ import {
 import { createCommunication } from '../src/server/communication.ts';
 import { channelReply } from '../src/server/channels.ts';
 import { ApprovalCard, ApprovalChoiceCard } from '../src/web/components/action-card.tsx';
-import { MessageText } from '../src/web/components/message.tsx';
+import { MessageText } from '../src/web/components/message/index.tsx';
 import { createE2eCurators } from '../scripts/e2e-curators.ts';
 import { createIntegrationFixture } from '../scripts/e2e-fixtures.ts';
 import { createPiMemoryCurator } from '../src/providers/pi/memory-curator.ts';
@@ -284,7 +285,6 @@ test('schedule confirmations show the checked name and timing, never the instruc
       });
       const result = await communication.describe({
         turn: { threadId: 'synthetic-thread', turnId: 'synthetic-turn' },
-        channel: 'web',
         action: 'NOD_schedule_update',
         args: { id: randomUUID(), prompt },
         details: { scheduleDefinition: definition },
@@ -324,7 +324,6 @@ test('schedule confirmations refuse names that add summary lines', async (t) => 
       await assert.rejects(
         communication.describe({
           turn: { threadId: 'synthetic-thread', turnId: 'synthetic-turn' },
-          channel: 'web',
           action: 'NOD_schedule_create',
           args: { ...definition },
           details: { scheduleDefinition: definition },
@@ -2086,6 +2085,111 @@ test(
       });
 
       await t.test(
+        'an outcome with cut emoji or a NUL is saved readable and runs once',
+        async (t) => {
+          t.after(() => {
+            executionResult = undefined;
+          });
+          const outcomes: Array<[() => unknown, string]> = [
+            [
+              () => ({
+                page: { items: ['Synthetic 😀 title \ud83d', 'kept 👍'] },
+                'label\udc00': 'tail\udc00 and\0end',
+                path: 'C:\\ud83d and \\u0000',
+              }),
+              'completed',
+            ],
+            [
+              () => {
+                throw new Error('HTTP 502: synthetic \ude00 page \ud83d and\0end');
+              },
+              'uncertain',
+            ],
+          ];
+          for (const [result, status] of outcomes) {
+            const turn = await begin('Read the synthetic page.');
+            const id = await propose(turn, 'GMAIL_SEND_EMAIL', email(`${status}@example.test`));
+            await finish(turn.turnId);
+            const confirmed = await confirm(id, true);
+            assert.ok(confirmed && 'turnId' in confirmed);
+            executionResult = result;
+            const before = calls.length;
+            const resumed = await execute(id);
+            assert.equal(calls.length, before + 1);
+            const saved = await stored(id);
+            assert.equal(saved.status, status);
+            if (status === 'completed')
+              assert.deepEqual(saved.result, {
+                page: { items: ['Synthetic 😀 title \uFFFD', 'kept 👍'] },
+                'label\uFFFD': 'tail\uFFFD and\uFFFDend',
+                path: 'C:\\ud83d and \\u0000',
+              });
+            else
+              assert.equal(
+                saved.result.error,
+                'HTTP 502: synthetic \uFFFD page \uFFFD and\uFFFDend',
+              );
+            assert.match(resumed?.prompt ?? '', /synthetic \uFFFD|title \uFFFD/);
+            assert.doesNotMatch(resumed!.prompt, /(?<!\\)\\ud[89a-f]/i);
+            assert.equal(await execute(id), undefined);
+            assert.equal(calls.length, before + 1);
+            await finish(confirmed.turnId, 'succeeded');
+          }
+        },
+      );
+
+      await t.test('a deeply nested outcome is saved completed', async (t) => {
+        t.after(() => {
+          executionResult = undefined;
+        });
+        let deep: unknown = 'Synthetic leaf \ud83d';
+        for (let level = 0; level < 1800; level++) deep = { level: [deep] };
+        const turn = await begin('Read the synthetic tree.');
+        const id = await propose(turn, 'GMAIL_SEND_EMAIL', email('deep@example.test'));
+        await finish(turn.turnId);
+        const confirmed = await confirm(id, true);
+        assert.ok(confirmed && 'turnId' in confirmed);
+        executionResult = () => deep;
+        const before = calls.length;
+        await execute(id);
+        assert.equal(calls.length, before + 1);
+        const saved = await stored(id);
+        assert.equal(saved.status, 'completed');
+        assert.match(JSON.stringify(saved.result), /"Synthetic leaf \uFFFD"/);
+        await finish(confirmed.turnId, 'succeeded');
+      });
+
+      await t.test('confirmation details with cut emoji or a NUL are saved readable', async () => {
+        const turn = await begin('Send the synthetic note.');
+        const result = await approvals.request(
+          turn,
+          'GMAIL_SEND_EMAIL',
+          email('details@example.test'),
+          {
+            details: { 'note\udc00': 'kept 👍 and\0end' },
+            prepareConfirmation: async () => ({ pageText: 'Synthetic page 😀 \ud83d' }),
+          },
+        );
+        assert.ok(result && typeof result === 'object' && appConfirmation in result);
+        const saved = await proposal(turn.turnId);
+        assert.equal(saved.status, 'pending');
+        assert.deepEqual(saved.details, {
+          'note\uFFFD': 'kept 👍 and\uFFFDend',
+          pageText: 'Synthetic page 😀 \uFFFD',
+        });
+        await finish(turn.turnId);
+        const plain = await begin('Send the synthetic note again.');
+        await approvals.request(plain, 'GMAIL_SEND_EMAIL', email('plain@example.test'), {
+          details: { 'note\udc00': 'kept 👍 and\0end', path: 'C:\\ud83d and \\u0000' },
+        });
+        assert.deepEqual((await proposal(plain.turnId)).details, {
+          'note\uFFFD': 'kept 👍 and\uFFFDend',
+          path: 'C:\\ud83d and \\u0000',
+        });
+        await finish(plain.turnId);
+      });
+
+      await t.test(
         'a failed confirmation preflight keeps its reason without dispatch',
         async (t) => {
           t.after(() => {
@@ -2438,6 +2542,35 @@ test(
         await finish(legacyRuleTurn.turnId, 'cancelled');
         assert.equal(legacyRuleShown.reason, 'rule');
         assert.equal(legacyRuleShown.trustCheck, undefined);
+      });
+
+      await t.test('a connected-app call is offered read and a read runs unmarked', async () => {
+        let sources: unknown;
+        const readTrust = createTrust({
+          pool: db.pool,
+          ownerId,
+          review: async (_instructions, _input, _signal, _question, schema) => {
+            sources = (schema as any)?.properties?.source?.anyOf?.[0]?.enum;
+            return { run: true, source: 'read', rule: false };
+          },
+        });
+        const turn = await begin('Review my knowledge base and tell me what is outdated.');
+        const verdict = await readTrust.check(turn, 'CONNECTED_MCP_CALL', {
+          connectionId: randomUUID(),
+          pathId: randomUUID(),
+          tool: 'knowledge_catalog',
+          input: { section: 'materials' },
+          account: { name: 'Synthetic knowledge base', identity: 'owner@example.test' },
+          mcpTool: {
+            name: 'knowledge_catalog',
+            description: 'Synthetic catalog.',
+            inputSchema: {},
+          },
+        });
+        assert.ok((sources as string[]).includes('read'));
+        compareVerdict(verdict, { confirm: false, basis: { kind: 'read' } });
+        assert.equal((await row(turn.turnId)).outside_action_at instanceof Date, false);
+        await finish(turn.turnId, 'cancelled');
       });
 
       await t.test(
@@ -4620,10 +4753,35 @@ test(
           }
           const stopper = await begin('Stop the fixture dentist task.');
           t.after(() => finish(stopper.turnId, 'cancelled'));
-          await tasks.execute(
+          const stoppedDentist = (await tasks.execute(
             stopper,
             { action: 'stop', id: dentist.id },
             (await row(stopper.turnId)).message_id,
+          )) as { task: Task };
+          assert.equal(stoppedDentist.task.cancelReason, 'nod_stopped');
+          const lamp = await start('Check the fixture lamp.', 'Fixture lamp');
+          const lampWorker = await running(
+            (
+              await db.pool.query("SELECT id FROM turns WHERE task_id=$1 AND source='task'", [
+                lamp.id,
+              ])
+            ).rows[0].id,
+          );
+          await tasks.inherit(lampWorker);
+          await tasks.execute(
+            lampWorker,
+            {
+              action: 'finish',
+              id: lamp.id,
+              status: 'cancelled',
+              result: 'The fixture lamp needs no check.',
+            },
+            null,
+          );
+          await finish(lampWorker.turnId, 'succeeded');
+          assert.equal(
+            (await tasks.read()).find((task) => task.id === lamp.id)?.cancelReason,
+            'nod_closed',
           );
           const reopen = await begin('Yes.');
           t.after(() => finish(reopen.turnId, 'cancelled'));
@@ -4635,14 +4793,18 @@ test(
             ),
           );
           const states = (
-            await db.pool.query('SELECT id,state FROM tasks WHERE id=ANY($1::uuid[])', [
-              [dentist.id, parcel.id],
-            ])
+            await db.pool.query(
+              'SELECT id,state,cancel_reason FROM tasks WHERE id=ANY($1::uuid[])',
+              [[dentist.id, parcel.id]],
+            )
           ).rows;
-          assert.deepEqual(Object.fromEntries(states.map((task) => [task.id, task.state])), {
-            [dentist.id]: 'cancelled',
-            [parcel.id]: 'open',
-          });
+          assert.deepEqual(
+            Object.fromEntries(states.map((task) => [task.id, [task.state, task.cancel_reason]])),
+            {
+              [dentist.id]: ['cancelled', 'nod_stopped'],
+              [parcel.id]: ['open', null],
+            },
+          );
           assert.equal(
             (
               await db.pool.query('SELECT id FROM turns WHERE task_id=$1 AND parent_turn_id=$2', [
@@ -4666,9 +4828,10 @@ test(
           for (const turnId of backgrounds) assert.equal(await turnStatus(turnId), 'cancelled');
           for (const turnId of [everything.turnId, reopen.turnId])
             assert.equal(await turnStatus(turnId), 'running');
-          assert.equal(
-            (await db.pool.query('SELECT state FROM tasks WHERE id=$1', [parcel.id])).rows[0].state,
-            'cancelled',
+          assert.deepEqual(
+            (await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [parcel.id]))
+              .rows[0],
+            { state: 'cancelled', cancel_reason: 'nod_stopped_all' },
           );
         },
       );

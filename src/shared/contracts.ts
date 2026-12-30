@@ -245,6 +245,7 @@ export interface Connection {
   triggerStatus?: 'active' | 'pending' | 'unavailable' | 'disabled';
   triggersEnabled: boolean;
   description?: string;
+  unavailable?: string;
   supportsTriggers?: boolean;
   accessPaths?: Array<{ id: string; kind: 'http' | 'mcp' | 'browser' | 'cli'; endpoint: string }>;
   checkedAt?: string;
@@ -313,6 +314,17 @@ export interface CurrentBrowser {
 }
 export type TaskStatus =
   'queued' | 'working' | 'needs_you' | 'waiting' | 'scheduled' | 'failed' | 'done' | 'cancelled';
+export type TaskCancelReason =
+  | 'owner_stopped'
+  | 'owner_stopped_all'
+  | 'owner_stopped_bot'
+  | 'question_dismissed'
+  | 'nod_stopped'
+  | 'nod_stopped_all'
+  | 'nod_closed'
+  | 'chat_cleared'
+  | 'bot_removed'
+  | 'schedule_changed';
 export interface TaskWait {
   who: string;
   via: string;
@@ -340,6 +352,7 @@ export interface Task {
   createdAt: string;
   updatedAt: string;
   closedAt: string | null;
+  cancelReason?: TaskCancelReason | null;
   messageId?: string | null;
   steps?: string[];
   stepIndex?: number;
@@ -430,7 +443,8 @@ export type ChannelBlockReason =
   | 'reply_window_closed'
   | 'message_changed'
   | 'presentation_unavailable'
-  | 'thread_changed';
+  | 'thread_changed'
+  | 'service_refused';
 export interface ScheduleRunDelivery {
   target: 'web' | ChannelProvider;
   result: 'sent' | 'blocked' | 'not_routed' | 'waiting' | 'not_confirmed' | 'nothing_sent';
