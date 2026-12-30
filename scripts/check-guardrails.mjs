@@ -15,6 +15,13 @@ const alwaysRead = [lintConfig, packageFile, ...checkFiles];
 const anyLintConfig = /(?:^|\/)(?:\.oxlintrc\.jsonc?|oxlint\.config\.[cm]?[jt]s)$/;
 const disableComment =
   /(?:\/\/+|\/\*+|^[ \t]*\*?)[ \t]*(?<directive>(?:oxlint|eslint)-disable[a-z-]*|@ts-(?:ignore|expect-error|nocheck))(?<rest>[^\n]*)/gm;
+const effectName = String.raw`(?<![\w$])use(?:Layout|Insertion)?Effect(?![\w$])`;
+const effectMention = new RegExp(effectName, 'g');
+const effectCall = new RegExp(String.raw`${effectName}\s*\(`, 'g');
+const effectRename = new RegExp(String.raw`${effectName}\s+as\s`, 'g');
+const namedImport = /import\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{[^}]*\}\s*from\s*['"][^'"]+['"]/g;
+const effectFolders = ['src/web/', 'desktop/ui/'];
+const effectHomes = ['src/web/hooks/', 'src/web/ui/'];
 const lintCategories = [
   'correctness',
   'suspicious',
@@ -93,6 +100,21 @@ function disabledChecks(text) {
   return found;
 }
 
+const within = (path, folders) => folders.some((folder) => path.startsWith(folder));
+const effectCode = (path) => within(path, effectFolders) && codeFile.test(path);
+const effectHome = (path) => within(path, effectHomes);
+
+function effects(text) {
+  let renamed = 0;
+  const code = text.replaceAll(namedImport, (clause) => {
+    renamed += clause.match(effectRename)?.length ?? 0;
+    return '';
+  });
+  const calls = code.match(effectCall)?.length ?? 0;
+  renamed += (code.match(effectMention)?.length ?? 0) - calls;
+  return { calls, renamed };
+}
+
 const hashOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 8);
 
 function checkParts(text, path) {
@@ -110,6 +132,16 @@ export const rules = {
     fix: 'Remove the comment that switches the check off and fix what the lint rule or the type checker reports.',
     appliesTo: (path) => codeFile.test(path),
     count: disabledChecks,
+  },
+  effect: {
+    fix: 'Do not add useEffect, useLayoutEffect or useInsertionEffect to a page or component, and do not call one under another name. Work the value out while rendering, or do the work in the event handler that causes it. Read server data with usePageData. For anything else, use a hook from src/web/hooks.',
+    appliesTo: (path) => effectCode(path) && !effectHome(path),
+    count: effects,
+  },
+  'effect-shared': {
+    fix: 'Use an existing hook when one covers the case. A new effect in src/web/hooks or src/web/ui is for a shared hook or control, and a person reads it before it merges.',
+    appliesTo: (path) => effectCode(path) && effectHome(path),
+    count: effects,
   },
   check: {
     fix: 'Leave the checker, its workflow and the lint script in package.json as they are.',
