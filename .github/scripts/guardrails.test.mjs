@@ -128,6 +128,9 @@ test('a new effect is a rise, also when it moves into a shared hook folder', (t)
   ]);
   const renamed = "import { useLayoutEffect as run } from 'react';\n";
   assert.deepEqual(keysOf(risen({ [page]: renamed + effect })), [page]);
+  assert.deepEqual(keysOf(risen({ [page]: effect, 'desktop/ui/setup.tsx': effect })), [
+    'desktop/ui/setup.tsx',
+  ]);
   assert.deepEqual(risen({ [page]: effect, 'src/server/a.ts': effect }), []);
 });
 
