@@ -3,8 +3,6 @@ pre-commit:
     - name: format
       run: pnpm exec prettier --write --ignore-unknown {staged_files}
       stage_fixed: true
-    - name: guardrails
-      run: node scripts/check-guardrails.mjs --update --staged && git add scripts/guardrails-baseline.json
     - name: secrets
       run: gitleaks git --pre-commit --staged --redact --no-banner --verbose
       skip:

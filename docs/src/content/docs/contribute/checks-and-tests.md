@@ -43,7 +43,7 @@ pnpm run test:integration
 pnpm run build
 ```
 
-`pnpm run check` checks types, lint rules, import boundaries, and formatting. `pnpm run check:ui` checks component CSS ownership, `@keyframes` reachability, and conflicting selectors across independent stylesheets under `src/web`. `pnpm run typecheck` uses the pinned Bun type checker. `pnpm run lint` runs Oxlint, the import checks, `check:ui`, and the [guardrail counts](#keep-counts-from-rising). `pnpm install` installs both tools. The application and its tests still run on Node.js. `pnpm test` runs deterministic tests and skips database cases without `TEST_DATABASE_URL`. The integration command runs every test in Linux with disposable PostgreSQL and Chromium fixtures. The build command checks types and builds the app.
+`pnpm run check` checks types, lint rules, import boundaries, and formatting. `pnpm run check:ui` checks component CSS ownership, `@keyframes` reachability, and conflicting selectors across independent stylesheets under `src/web`. `pnpm run typecheck` uses the pinned Bun type checker. `pnpm run lint` runs Oxlint, the import checks, and `check:ui`. `pnpm install` installs both tools. The application and its tests still run on Node.js. `pnpm test` runs deterministic tests and skips database cases without `TEST_DATABASE_URL`. The integration command runs every test in Linux with disposable PostgreSQL and Chromium fixtures. The build command checks types and builds the app.
 
 ### Check startup size
 
@@ -130,21 +130,22 @@ Build the server image for Linux arm64 and amd64. Check that the browser command
 
 `pnpm install` sets up Git hooks with [Lefthook](https://github.com/evilmartians/lefthook).
 
-| Hook       | What runs                                                                                                                                                                        |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pre-commit | Prettier formats your staged files. If [Gitleaks](https://github.com/gitleaks/gitleaks) is installed, it scans them for secrets. The guardrail baseline drops when a count does. |
-| Pre-push   | `pnpm run typecheck` and `pnpm run lint` run in parallel.                                                                                                                        |
+| Hook       | What runs                                                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Pre-commit | Prettier formats your staged files. If [Gitleaks](https://github.com/gitleaks/gitleaks) is installed, it scans them for secrets. |
+| Pre-push   | `pnpm run typecheck` and `pnpm run lint` run in parallel.                                                                        |
 
 Secret scanning skips its generic keyword check in tests and fixtures. Known key formats fail everywhere, so keep test values synthetic.
 
 ## Keep counts from rising
 
-`pnpm run lint` also runs `scripts/check-guardrails.mjs`. It counts patterns the project wants fewer of and compares them with `scripts/guardrails-baseline.json`. A count above the baseline fails, and the message names the fix.
+The **Guardrails** workflow compares each pull request with its base branch. It counts patterns the project wants fewer of, and fails when a count is higher than on the base branch. The message names the fix.
 
-| Rule           | What it counts                                                                                    | Counted per |
-| -------------- | ------------------------------------------------------------------------------------------------- | ----------- |
-| `lint-off`     | Each setting that makes Oxlint check less. See the list below.                                    | Entry       |
-| `lint-disable` | `oxlint-disable`, `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck` comments. | Layer       |
+| Rule           | What it counts                                                                                                                                            |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lint-off`     | Each setting that makes Oxlint check less. See the list below.                                                                                            |
+| `lint-disable` | `oxlint-disable`, `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck` comments in JavaScript, TypeScript, Astro, Vue, and Svelte files. |
+| `check`        | A change to `scripts/check-guardrails.mjs`, to the Guardrails workflow, or to the `lint` script in `package.json`.                                        |
 
 `lint-off` counts one entry for each of these:
 
@@ -157,58 +158,36 @@ Secret scanning skips its generic keyword check in tests and fixtures. Known key
 
 Without `.oxlintrc.json`, every category counts as off.
 
-A layer is the first two folders of a path, such as `src/server`, or the first three under `src/web`, such as `src/web/pages`. Moving code inside a layer doesn't change its count.
+The workflow compares each entry on its own. A new violation in one file fails even when the pull request removes one from another file. So does a comment that switches off a different check than the one it replaces. A renamed file keeps its count.
 
-When you remove a violation, the count drops below the baseline and the check fails until the baseline matches. The pre-commit hook lowers the baseline for you. It counts what you staged, not the files on disk. You can also run:
+The workflow runs the checker from the base branch, so a pull request can't change the copy that judges it. There is no baseline file to keep up to date.
+
+Run the same comparison before you push:
 
 ```sh title="Terminal"
-pnpm run lint:baseline
+pnpm run check:guardrails
 ```
 
-This command only lowers counts.
+It compares your working tree with the commit where your branch left `origin/main`.
 
-### Accept a rise on a pull request
+### Accept a rise
 
-The **Guardrails** workflow counts every pull request into `main` again with the checker from `main`, so a pull request can't weaken its own check. Changing the target branch to `main` counts it again. Pull requests into other branches get no status. It compares each entry and each comment with the base branch. A new violation in one file fails even when the pull request removes one from another file. So does a comment that switches off a different check than the one it replaces. A renamed file keeps its count. A change to the checker, the gate script, or the workflow also fails.
+Fix the rise when you can. When a rise is the right call for now, a person accepts it on the pull request:
 
-The result is the **Guardrail baseline** status. Its run lists each rise, the fix, and a comment to copy. Fix the rise, or have a person with write access accept it:
+1. Add a line to the pull request description, such as `Guardrail reason: the generated client needs it`.
+2. Add the `guardrail-rise` label.
 
-1. Comment on the pull request with the line from the run, for example `/bypass lint-disable 1a2b3c4d: the generated client needs it`. Start the comment with `/bypass`, because a line lower in a comment doesn't count. The rule, the eight characters, and the reason are all required.
-2. Run `node scripts/check-guardrails.mjs --update --raise=lint-disable` and commit the baseline, so `pnpm run lint` passes.
-
-The eight characters identify the violations CI listed. A new or different violation changes them, so it needs a new comment. To withdraw a bypass, edit or delete the comment. Comments from bots and from people without write access don't count. Agents never post a bypass or raise a count.
+Both are required, and the workflow runs again when either changes. The label covers every rise in the pull request, so read the run's list before you add it. Agents never add the label or the reason.
 
 :::caution
-The status doesn't block a merge yet. An administrator adds **Guardrail baseline** to the required checks for `main` only after it has run cleanly on real pull requests.
+**Guardrail counts** doesn't block a merge yet. An administrator adds it to the required checks for `main` only after it has run cleanly on real pull requests.
 :::
 
-### When the check can't finish or blocks merges
+### Limits
 
-The status is pending while a run counts. If the run can't finish, the status shows an error. Open the run for the reason, then run it again. This happens when the pull request has conflicts, or when GitHub hasn't rebuilt its merge commit yet.
-
-In the merge queue, the workflow marks the queued commit as checked. The pull request passed before it joined the queue, and `pnpm run lint` still compares the queued commit with the baseline.
-
-GitHub doesn't start workflows for a pull request that another workflow opened. **Release desktop** starts the Guardrails run for its release pull request. For any other one, start it by hand:
-
-```sh title="Terminal"
-gh workflow run guardrails.yml --repo n8n-io/nod --ref main -f pull_request=<number>
-```
-
-A bug in the gate needs more care, because the gate runs from `main`:
-
-- A pull request that fixes the gate is still judged by the broken copy. It also changes a guarded file, so it needs a `/bypass checker` comment.
-- A bug that only breaks `pnpm run lint` is easier. CI runs the checker from the pull request there, so the fix passes on its own.
-
-If the status blocks every merge, there are two ways out:
-
-1. An administrator removes **Guardrail baseline** from the required checks, merges the fix, and adds it back.
-2. A person with write access sets the status on the head commit by hand, and says why in a comment on the pull request:
-
-   ```sh title="Terminal"
-   gh api repos/n8n-io/nod/statuses/<sha> -f state=success -f context='Guardrail baseline' -f description='<reason>'
-   ```
-
-Setting the status by hand skips the gate, so treat it like a bypass. Agents never do it.
+- The workflow file comes from the pull request. A pull request can edit it, and the run then lists the workflow as changed. A reviewer has the last word.
+- GitHub doesn't start workflows for a pull request that another workflow opened. **Release desktop** starts the run for its release pull request. For any other one, run `gh workflow run guardrails.yml --ref <branch>`.
+- A pull request that fixes a bug in the checker is still judged by the copy on the base branch.
 
 ## Checks for affected areas
 
@@ -388,8 +367,6 @@ To compare with an image built without RTK, run `--phase baseline --baseline <co
 CI reads the changed files on pull requests, merge queue checks and pushes to `main`. Formatting, CI selection tests and secret scanning always run. Formatting checks changed files. A change to formatter settings or root dependencies checks all files. The run summary lists the selected checks and the number of integration test files.
 
 The required **Checks, tests and build** result keeps its existing name. One Linux runner installs dependencies once. It runs formatting, Oxlint, type checks, desktop contracts, eval contracts and application tests in parallel. A failed command fails the result. Failed or incomplete check selection also fails the result. No branch protection change is needed.
-
-The **Guardrail baseline** status comes from the separate Guardrails workflow. See [Keep counts from rising](#keep-counts-from-rising).
 
 The runner builds the clients before application tests. It uses the runner's Google Chrome and a disposable PostgreSQL service that keeps its data in memory. CI uses Chromium only when Google Chrome is missing. Each test file has its own process. Half the runner's processors set how many files run at once, which is eight on CI. Independent native browser control cases and interface cases also run in parallel inside their file, with separate profiles, servers and processes. Recorded file times put the slowest files first. Without recorded times, file size sets the order. Successful runs cache file paths and times. Test results and private content do not enter this cache.
 
