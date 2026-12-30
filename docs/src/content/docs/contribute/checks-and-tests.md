@@ -186,7 +186,7 @@ Both are required, and the workflow runs again when either changes. The label co
 ### Limits
 
 - The workflow file comes from the pull request. A pull request can edit it, and the run then lists the workflow as changed. A reviewer has the last word.
-- GitHub doesn't start workflows for a pull request that another workflow opened. **Release desktop** starts the run for its release pull request. For any other one, run `gh workflow run guardrails.yml --ref <branch>`.
+- GitHub doesn't start workflows for a pull request that another workflow opened, such as the desktop release pull request. Its first run starts when a person marks it ready for review.
 - A pull request that fixes a bug in the checker is still judged by the copy on the base branch.
 
 ## Checks for affected areas

@@ -5,7 +5,6 @@ on:
     types: [opened, reopened, synchronize, ready_for_review, edited, labeled, unlabeled]
   merge_group:
     types: [checks_requested]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,7 +23,7 @@ jobs:
         if: github.event_name != 'merge_group'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '0' }}
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         if: github.event_name != 'merge_group'
@@ -32,12 +31,10 @@ jobs:
           node-version: '24.21.0'
       - name: Compare with the base branch, using its checker
         if: github.event_name != 'merge_group'
-        env:
-          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
         run: |
-          if ! git cat-file -e "$BASE:scripts/check-guardrails.mjs" 2>/dev/null; then
+          if ! git cat-file -e HEAD^1:scripts/check-guardrails.mjs 2>/dev/null; then
             echo "The base branch has no checker yet."
             exit 0
           fi
-          git show "$BASE:scripts/check-guardrails.mjs" > "$RUNNER_TEMP/check-guardrails.mjs"
-          node "$RUNNER_TEMP/check-guardrails.mjs" "$BASE"
+          git show HEAD^1:scripts/check-guardrails.mjs > "$RUNNER_TEMP/check-guardrails.mjs"
+          node "$RUNNER_TEMP/check-guardrails.mjs" HEAD^1
