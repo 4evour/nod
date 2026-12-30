@@ -114,6 +114,23 @@ test('a renamed file keeps its count', (t) => {
   assert.equal(countRises(base, head).length, 1);
 });
 
+test('a new effect is a rise, also when it moves into a shared hook folder', (t) => {
+  const effect = 'useEffect(() => {}, []);\n';
+  const page = 'src/web/pages/a.tsx';
+  const hook = 'src/web/hooks/use-a.ts';
+  const base = tree(t, { [page]: effect, [hook]: '', 'src/server/a.ts': '' });
+  const risen = (files) => countRises(base, tree(t, { [hook]: '', ...files }));
+  assert.deepEqual(risen({ [page]: effect + effect }), [
+    { rule: 'effect', key: page, was: 1, now: 2 },
+  ]);
+  assert.deepEqual(risen({ [page]: '', [hook]: effect }), [
+    { rule: 'effect-shared', key: hook, was: 0, now: 1 },
+  ]);
+  const renamed = "import { useLayoutEffect as run } from 'react';\n";
+  assert.deepEqual(keysOf(risen({ [page]: renamed + effect })), [page]);
+  assert.deepEqual(risen({ [page]: effect, 'src/server/a.ts': effect }), []);
+});
+
 test('accepting a rise needs the label and a reason', () => {
   const label = { name: 'guardrail-rise' };
   const body = 'Summary\r\nGuardrail reason: the generated client needs it\r\nMore';

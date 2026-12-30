@@ -141,11 +141,13 @@ Secret scanning skips its generic keyword check in tests and fixtures. Known key
 
 The **Guardrails** workflow compares each pull request with its base branch. It counts patterns the project wants fewer of, and fails when a count is higher than on the base branch. The message names the fix.
 
-| Rule           | What it counts                                                                                                                                            |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lint-off`     | Each setting that makes Oxlint check less. See the list below.                                                                                            |
-| `lint-disable` | `oxlint-disable`, `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck` comments in JavaScript, TypeScript, Astro, Vue, and Svelte files. |
-| `check`        | A change to `scripts/check-guardrails.mjs`, to the Guardrails workflow, or to the `lint` script in `package.json`.                                        |
+| Rule            | What it counts                                                                                                                                            |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lint-off`      | Each setting that makes Oxlint check less. See the list below.                                                                                            |
+| `lint-disable`  | `oxlint-disable`, `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck` comments in JavaScript, TypeScript, Astro, Vue, and Svelte files. |
+| `effect`        | `useEffect`, `useLayoutEffect`, and `useInsertionEffect` calls and renamed imports under `src/web`, outside `src/web/hooks` and `src/web/ui`.             |
+| `effect-shared` | The same calls inside `src/web/hooks` and `src/web/ui`.                                                                                                   |
+| `check`         | A change to `scripts/check-guardrails.mjs`, to the Guardrails workflow, or to the `lint` script in `package.json`.                                        |
 
 `lint-off` counts one entry for each of these:
 
@@ -157,6 +159,8 @@ The **Guardrails** workflow compares each pull request with its base branch. It 
 - A tracked code file that `.gitignore` hides from Oxlint.
 
 Without `.oxlintrc.json`, every category counts as off.
+
+Effects are counted per file. The ones already in a page or component stay, and a pull request can't add one. Work the value out while rendering, do the work in the event handler that causes it, or use a hook from `src/web/hooks`. A new effect in `src/web/hooks` or `src/web/ui` also raises a count, so a person reads each one before it merges. Moving effects into a new file raises that file's count, even when the total stays the same.
 
 The workflow compares each entry on its own. A new violation in one file fails even when the pull request removes one from another file. So does a comment that switches off a different check than the one it replaces. A renamed file keeps its count.
 

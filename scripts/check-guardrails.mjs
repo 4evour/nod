@@ -15,6 +15,8 @@ const alwaysRead = [lintConfig, packageFile, ...checkFiles];
 const anyLintConfig = /(?:^|\/)(?:\.oxlintrc\.jsonc?|oxlint\.config\.[cm]?[jt]s)$/;
 const disableComment =
   /(?:\/\/+|\/\*+|^[ \t]*\*?)[ \t]*(?<directive>(?:oxlint|eslint)-disable[a-z-]*|@ts-(?:ignore|expect-error|nocheck))(?<rest>[^\n]*)/gm;
+const effectCall = /(?<![\w$])use(?:Layout|Insertion)?Effect\s*(?:\(|as\s)/g;
+const effectHomes = ['src/web/hooks/', 'src/web/ui/'];
 const lintCategories = [
   'correctness',
   'suspicious',
@@ -93,6 +95,10 @@ function disabledChecks(text) {
   return found;
 }
 
+const webCode = (path) => path.startsWith('src/web/') && codeFile.test(path);
+const effectHome = (path) => effectHomes.some((folder) => path.startsWith(folder));
+const effects = (text) => text.match(effectCall)?.length ?? 0;
+
 const hashOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 8);
 
 function checkParts(text, path) {
@@ -110,6 +116,16 @@ export const rules = {
     fix: 'Remove the comment that switches the check off and fix what the lint rule or the type checker reports.',
     appliesTo: (path) => codeFile.test(path),
     count: disabledChecks,
+  },
+  effect: {
+    fix: 'Do not add useEffect, useLayoutEffect or useInsertionEffect to a page or component, and do not rename the import. Work the value out while rendering, or do the work in the event handler that causes it. Read server data with usePageData. For anything else, use a hook from src/web/hooks.',
+    appliesTo: (path) => webCode(path) && !effectHome(path),
+    count: effects,
+  },
+  'effect-shared': {
+    fix: 'Use an existing hook when one covers the case. A new effect in src/web/hooks or src/web/ui is for a shared hook or control, and a person reads it before it merges.',
+    appliesTo: (path) => webCode(path) && effectHome(path),
+    count: effects,
   },
   check: {
     fix: 'Leave the checker, its workflow and the lint script in package.json as they are.',
