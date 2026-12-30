@@ -185,7 +185,7 @@ Both are required, and the workflow runs again when either changes. The label co
 
 ### Limits
 
-- The workflow file comes from the pull request. A pull request can edit it, and the run then lists the workflow as changed. A reviewer has the last word.
+- The workflow file comes from the pull request, so a pull request can edit it or remove the comparison. The run lists a changed workflow only while the comparison still runs. Review every change to `.github/workflows/guardrails.yml` by hand.
 - GitHub doesn't start workflows for a pull request that another workflow opened, such as the desktop release pull request. Its first run starts when a person marks it ready for review.
 - A pull request that fixes a bug in the checker is still judged by the copy on the base branch.
 
